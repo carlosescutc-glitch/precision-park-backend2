@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <!-- ==============================================================================
+       INFORMACIÓN DEL ARCHIVO (index.html)
+       - Qué hace: Estructura HTML5 de la PWA. Contiene el portal de inicio de sesión
+         (Usuario/Admin), la interfaz de pago (Formulario, Simulador y Checkout Bricks)
+         y la tabla del historial de transacciones.
+       - Dónde agregar credenciales de Mercado Pago: Las credenciales se gestionan
+         en el backend ('app.py', líneas 38-39). El frontend las consulta al iniciar.
+       - Dónde conectar MySQL: La base de datos se conecta en el backend ('app.py',
+         líneas 45-48).
+       - Dónde activar pagos reales: Se activan configurando credenciales reales en
+         'app.py'. Esto hará que el SDK de Mercado Pago cargue el Checkout Brick real.
+       ============================================================================== -->
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  
+  <title>Precision Park - PWA de Pagos</title>
+  
+  <!-- Enlace al Manifest de PWA para habilitar instalación en móvil/escritorio -->
+  <link rel="manifest" href="/manifest.json">
+  
+  <!-- Soporte para iOS (Apple Touch Icons & Web App status bar) -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
+  
+  <!-- Fuentes e Iconos de Google & FontAwesome -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css" rel="stylesheet">
+  
+  <!-- Estilos principales -->
+  <link rel="stylesheet" href="/static/css/styles.css">
+  
+  <!-- SDK de Mercado Pago (Necesario para los Checkout Bricks)
+       NOTA: Se carga de forma oficial desde los servidores seguros de Mercado Pago. -->
+  <script src="https://sdk.mercadopago.com/js/v2"></script>
+</head>
+<body data-theme="dark">
+
+  <!-- Indicador de estado Offline (Se muestra dinámicamente si falla la red) -->
+  <div id="offline-toast" class="offline-toast" style="display: none;">
+    <i class="fas fa-wifi-slash"></i> Modo Offline - Utilizando datos locales guardados
+  </div>
+
+  <!-- Contenedor Principal de la App -->
+  <div class="app-layout">
+    
+    <!-- Banner de Instalación PWA (Aparece automáticamente si es instalable) -->
+    <div id="pwa-install-banner" class="install-banner" style="display: none;">
+      <div class="banner-content">
+        <i class="fas fa-mobile-alt install-icon"></i>
+        <div class="banner-text">
+          <h4>Instalar Precision Park Pagos</h4>
+          <p>Añade esta app a tu pantalla de inicio para acceso rápido e historial sin conexión.</p>
+        </div>
+      </div>
+      <div class="banner-actions">
+        <button id="btn-pwa-install" class="btn-install-confirm">Instalar</button>
+        <button id="btn-pwa-dismiss" class="btn-install-dismiss"><i class="fas fa-times"></i></button>
+      </div>
+    </div>
+
+    <!-- Encabezado de la Aplicación -->
+    <header class="pwa-header">
+      <div class="logo-area">
+        <img src="/static/icons/icon-192.png" alt="Logo" class="app-logo">
+        <div class="brand-text">
+          <h1>Precision Park</h1>
+          <span>ParkNexus Payments</span>
+        </div>
+      </div>
+      <div class="header-actions" style="display: flex; align-items: center; gap: 0.8rem;">
+        <span id="pwa-header-user-badge" class="status-pill aprobado" style="font-size: 0.75rem; padding: 4px 10px; display: none;">Usuario</span>
+        <span id="pwa-header-user-email" style="font-size: 0.8rem; color: var(--text-muted); display: none; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"></span>
+        <button id="btn-pwa-logout" class="btn-theme" title="Cerrar Sesión" style="display: none; width: auto; height: 40px; padding: 0 0.8rem; border-radius: 8px; border: 1px solid var(--border-color); background: rgba(239, 68, 68, 0.1); color: #ef4444; cursor: pointer; align-items: center; justify-content: center; font-size: 1rem;">
+          <i class="fas fa-sign-out-alt"></i> <span style="font-size: 0.75rem; font-weight: bold; margin-left: 0.35rem;">Salir</span>
+        </button>
+        <button id="btn-theme-toggle" class="btn-theme" title="Cambiar Tema">
+          <i class="fas fa-sun"></i>
+        </button>
+      </div>
+    </header>
+
+    <!-- Contenido Principal -->
+    <main class="pwa-main">
+      
+      <!-- Sección Izquierda: Formulario de Pago y Proceso -->
+      <section class="payment-card-container">
+        <div class="glass-card">
+          <h2 class="section-title"><i class="fas fa-wallet text-green"></i> Realizar Pago Digital</h2>
+          <p class="section-desc">Ingresa los datos de tu vehículo y selecciona el servicio para iniciar el proceso de cobro.</p>
+          
+          <form id="payment-setup-form">
+            <!-- Entrada de Placa/Matrícula -->
+            <div class="form-group">
+              <label for="vehicle-plate"><i class="fas fa-car"></i> Placa del Vehículo</label>
+              <input type="text" id="vehicle-plate" placeholder="Ej. YXS-992-B" required maxlength="12" style="text-transform: uppercase;">
+              <span class="input-tip">Debe coincidir con la placa registrada en el sistema.</span>
+            </div>
+
+            <!-- Selección de Servicio/Tarifa -->
+            <div class="form-group">
+              <label for="service-type"><i class="fas fa-receipt"></i> Tipo de Servicio</label>
+              <select id="service-type" class="service-select">
+                <option value="hourly" data-amount="15.00">Estancia Estándar (1 Hora) - $15.00 MXN</option>
+                <option value="halfday" data-amount="60.00">Estancia Media (4 Horas) - $60.00 MXN</option>
+                <option value="daily" data-amount="120.00">Pase Diario Completo - $120.00 MXN</option>
+                <option value="reserve" data-amount="45.00">Reserva Anticipada Premium - $45.00 MXN</option>
+              </select>
+            </div>
+
+            <!-- Monto del Servicio y Resumen -->
+            <div class="payment-summary">
+              <div class="summary-row">
+                <span>Servicio seleccionado:</span>
+                <strong id="selected-service-name">Estancia Estándar (1 Hora)</strong>
+              </div>
+              <div class="summary-row total-row">
+                <span>Monto a Pagar:</span>
+                <span id="service-amount-display" class="amount-text">$15.00 MXN</span>
+              </div>
+            </div>
+
+            <!-- Botón Principal "Realizar Pago" -->
+            <button type="submit" id="btn-submit-payment" class="btn-pay-action">
+              <i class="fas fa-credit-card"></i> Iniciar Proceso de Pago
+            </button>
+          </form>
+
+          <!-- ============================================================================
+               PANEL DE CONTROL DEL ADMINISTRADOR
+               Este panel se visualiza cuando el usuario inicia sesión con una cuenta @admin.
+               Muestra métricas del sistema y permite auditar/vaciar registros.
+               ============================================================================ -->
+          <div id="admin-control-panel" class="admin-dashboard-view" style="display: none; animation: fadeIn 0.3s ease-out;">
+            <h2 class="section-title"><i class="fas fa-user-shield text-red" style="color: var(--danger-color);"></i> Panel de Administración</h2>
+            <p class="section-desc">Monitoreo de transacciones, estadísticas financieras y control del historial de cobros de Precision Park.</p>
+            
+            <!-- Grid de Métricas Administrativas -->
+            <div class="admin-stats-grid" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1.5rem;">
+              <div class="stat-box" style="background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 8px; padding: 1rem; text-align: center;">
+                <span style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px;">Total Recaudado</span>
+                <h3 id="admin-total-revenue" style="font-size: 1.5rem; font-weight: 800; margin-top: 0.3rem; color: var(--primary-color);">$0.00</h3>
+              </div>
+              <div class="stat-box" style="background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 8px; padding: 1rem; text-align: center;">
+                <span style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px;">Aprobadas / Total</span>
+                <h3 id="admin-approved-count" style="font-size: 1.5rem; font-weight: 800; margin-top: 0.3rem; color: var(--blue-color);">0 / 0</h3>
+              </div>
+            </div>
+            
+            <!-- Panel de Edición/Modificación de Estados -->
+            <div class="admin-actions-section" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color); border-radius: 8px; padding: 1.2rem; margin-bottom: 1.5rem;">
+              <h4 style="font-size: 0.9rem; margin-bottom: 0.8rem; font-weight: 700; color: var(--text-main);"><i class="fas fa-edit text-muted" style="margin-right:0.25rem;"></i> Modificar Estado de Transacción</h4>
+              <div class="form-group" style="margin-bottom: 1rem;">
+                <label style="font-size:0.75rem;">ID del Pago (ver en tabla de la derecha)</label>
+                <input type="number" id="admin-target-payment-id" placeholder="Ej. 1" style="width: 100%; padding: 0.8rem; border-radius: 6px; border: 1px solid var(--border-color); background: var(--input-bg); color: var(--text-main); font-weight: 600; outline: none;">
+              </div>
+              <div class="form-group" style="margin-bottom: 1.2rem;">
+                <label style="font-size:0.75rem;">Nuevo Estado</label>
+                <select id="admin-target-payment-status" class="service-select" style="width: 100%; font-weight: 600;">
+                  <option value="aprobado">aprobado</option>
+                  <option value="rechazado">rechazado</option>
+                  <option value="pendiente">pendiente</option>
+                </select>
+              </div>
+              <button type="button" id="btn-admin-update-status" class="btn-pay-action" style="background-color: var(--blue-color); box-shadow: 0 4px 10px rgba(59, 130, 246, 0.2);">
+                <i class="fas fa-save"></i> Guardar Cambios en BD
+              </button>
+            </div>
+
+            <!-- Botón de Restauración y Formateo -->
+            <div class="admin-system-actions">
+              <button type="button" id="btn-admin-clear-history" class="btn-pay-action" style="background-color: var(--danger-color); box-shadow: 0 4px 10px rgba(239, 68, 68, 0.2);">
+                <i class="fas fa-trash-alt"></i> Borrar Todo el Historial
+              </button>
+            </div>
+          </div>
+
+          <!-- ============================================================================
+               CONTENEDOR DE MERCADO PAGO CHECKOUT BRICKS
+               Este es el contenedor donde se montará el Payment Brick oficial de Mercado Pago
+               cuando se configuren las credenciales válidas en la aplicación.
+               ============================================================================ -->
+          <div id="checkout-brick-wrapper" class="brick-wrapper" style="display: none;">
+            <div class="brick-header">
+              <span>Paga de manera segura con Mercado Pago</span>
+              <button id="btn-cancel-brick" class="btn-cancel-payment">Cancelar</button>
+            </div>
+            <!-- Div requerido por Mercado Pago SDK para renderizar el formulario dinámico -->
+            <div id="paymentBrick_container"></div>
+          </div>
+
+          <!-- ============================================================================
+               SIMULADOR DE CHECKOUT BRICKS (FALLBACK)
+               Este panel se muestra de manera interactiva cuando PUBLIC_KEY = "PENDIENTE".
+               Permite probar el flujo de aprobación y rechazo sin credenciales reales.
+               ============================================================================ -->
+          <div id="simulation-payment-panel" class="simulator-wrapper" style="display: none;">
+            <div class="simulator-header">
+              <span><i class="fas fa-robot text-yellow"></i> Simulador de Pago Activo</span>
+              <p>Las credenciales de Mercado Pago están pendientes. Prueba el flujo con la simulación:</p>
+            </div>
+            
+            <div class="mock-card">
+              <div class="mock-card-header">
+                <i class="fab fa-cc-mastercard card-brand"></i>
+                <span class="card-type">Mock Credit Card</span>
+              </div>
+              <div class="mock-card-body">
+                <div class="mock-number">•••• •••• •••• 4321</div>
+                <div class="mock-details">
+                  <div>
+                    <span class="mock-label">PROPIETARIO</span>
+                    <div class="mock-val">Conductor Precision Park</div>
+                  </div>
+                  <div>
+                    <span class="mock-label">EXPIRA</span>
+                    <div class="mock-val">12/30</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="simulator-actions">
+              <!-- Opción: Simular pago Aprobado -->
+              <button type="button" id="btn-sim-approve" class="btn-sim-action btn-approve">
+                <i class="fas fa-check-circle"></i> Simular Pago Aprobado
+              </button>
+              <!-- Opción: Simular pago Rechazado -->
+              <button type="button" id="btn-sim-reject" class="btn-sim-action btn-reject">
+                <i class="fas fa-times-circle"></i> Simular Pago Rechazado
+              </button>
+              
+              <button type="button" id="btn-cancel-simulator" class="btn-cancel-payment">Cancelar Proceso</button>
+            </div>
+          </div>
+
+          <!-- ============================================================================
+               PANTALLA DE RESULTADO DEL PAGO (ESTADO DEL PAGO)
+               Muestra el resultado final (Pago aprobado / Pago rechazado) de forma animada.
+               ============================================================================ -->
+          <div id="payment-status-screen" class="status-screen" style="display: none;">
+            <!-- Estado Aprobado -->
+            <div id="status-approved-view" style="display: none;">
+              <div class="status-icon success-pulse">
+                <i class="fas fa-check-double"></i>
+              </div>
+              <h3 class="status-title text-green">Pago Aprobado</h3>
+              <p class="status-message">El pago se ha procesado con éxito y se ha registrado en la base de datos MySQL.</p>
+            </div>
+
+            <!-- Estado Rechazado -->
+            <div id="status-rejected-view" style="display: none;">
+              <div class="status-icon danger-shake">
+                <i class="fas fa-exclamation-triangle"></i>
+              </div>
+              <h3 class="status-title text-red">Pago Rechazado</h3>
+              <p class="status-message">La transacción fue declinada. Verifica los fondos o intenta con otro método.</p>
+            </div>
+
+            <div class="status-receipt-details">
+              <div class="receipt-row">
+                <span>Placa del auto:</span>
+                <span id="receipt-plate">--</span>
+              </div>
+              <div class="receipt-row">
+                <span>Monto transaccionado:</span>
+                <span id="receipt-amount">--</span>
+              </div>
+              <div class="receipt-row">
+                <span>Fecha:</span>
+                <span id="receipt-date">--</span>
+              </div>
+              <div class="receipt-row">
+                <span>ID Transacción:</span>
+                <span id="receipt-tx-id">--</span>
+              </div>
+            </div>
+
+            <button type="button" id="btn-restart-flow" class="btn-pay-action btn-secondary">
+              <i class="fas fa-arrow-left"></i> Realizar un Nuevo Pago
+            </button>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- Sección Derecha: Historial de Transacciones (Soportado localmente y en BD) -->
+      <section class="history-card-container">
+        <div class="glass-card flex-column">
+          <div class="history-header">
+            <h3><i class="fas fa-history text-blue"></i> Historial Reciente de Pagos</h3>
+            <button id="btn-refresh-history" class="btn-icon-action" title="Actualizar Historial">
+              <i class="fas fa-sync-alt"></i>
+            </button>
+          </div>
+          
+          <div class="table-container">
+            <table class="history-table">
+              <thead>
+                <tr>
+                  <th>Placa</th>
+                  <th>Fecha</th>
+                  <th>Monto</th>
+                  <th>Estado</th>
+                </tr>
+              </thead>
+              <tbody id="pwa-history-body">
+                <!-- Se llena dinámicamente mediante JS -->
+                <tr class="empty-row">
+                  <td colspan="4">Cargando transacciones históricas...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          
+          <div class="offline-sync-indicator">
+            <span class="sync-status"><i class="fas fa-check-circle"></i> Sincronizado en la nube</span>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Pie de página con créditos e información de desarrollo -->
+    <footer class="pwa-footer">
+      <p>Precision Park PWA System © 2026. Prototipo de Integración con Mercado Pago.</p>
+      <span class="developer-note"><i class="fas fa-info-circle"></i> Ejecutando en modo sandbox y simulación</span>
+    </footer>
+  </div>
+
+  <!-- Contenedor para notificaciones emergentes (toasts) -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- Pantalla de Inicio de Sesión de la PWA (Overlay) -->
+  <div id="pwa-login-screen" class="login-overlay" style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(15, 23, 42, 0.95); backdrop-filter: blur(10px); display: flex; justify-content: center; align-items: center; z-index: 100000;">
+    <div class="login-card" style="background: var(--panel-bg); border: 1px solid var(--border-color); padding: 3rem; border-radius: 12px; width: 90%; max-width: 400px; box-shadow: var(--card-shadow); text-align: center; color: var(--text-main);">
+      <img src="/static/icons/icon-192.png" alt="Logo" style="width: 70px; height: 70px; margin-bottom: 1rem; border-radius: 8px;">
+      <h2 style="color: var(--primary-color); margin-bottom: 0.5rem; font-weight: 800; font-size: 1.6rem;">Precision Park</h2>
+      <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 2rem;">Acceso al portal integrado de pagos</p>
+      
+      <form id="pwa-login-form" style="text-align: left;">
+        <div class="form-group" style="position: relative; margin-bottom: 1.2rem;">
+          <label style="display: block; font-size: 0.8rem; font-weight: 600; margin-bottom: 0.4rem; color: var(--text-muted);">Correo Electrónico</label>
+          <input type="text" id="pwa-login-email" placeholder="Usuario o correo" required style="width: 100%; padding: 0.8rem; border-radius: 8px; border: 1px solid var(--border-color); background: var(--input-bg); color: var(--text-main); font-weight: 600; outline: none;">
+          <span style="font-size: 0.65rem; color: var(--text-muted); display: block; margin-top: 0.4rem; line-height: 1.3;">* Las cuentas que contengan <strong>@admin</strong> iniciarán sesión en modo administración.</span>
+        </div>
+        <div class="form-group" style="position: relative; margin-bottom: 2rem;">
+          <label style="display: block; font-size: 0.8rem; font-weight: 600; margin-bottom: 0.4rem; color: var(--text-muted);">Contraseña</label>
+          <input type="password" id="pwa-login-password" placeholder="Contraseña de acceso" required style="width: 100%; padding: 0.8rem; border-radius: 8px; border: 1px solid var(--border-color); background: var(--input-bg); color: var(--text-main); font-weight: 600; outline: none;">
+        </div>
+        <button type="submit" class="btn-pay-action" style="width: 100%; font-weight: bold; border-radius: 8px; padding: 1rem;"><i class="fas fa-sign-in-alt"></i> Ingresar</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Script principal del frontend -->
+  <script src="/static/js/script.js"></script>
+</body>
+</html>

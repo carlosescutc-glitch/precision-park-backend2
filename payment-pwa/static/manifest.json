@@ -1,0 +1,25 @@
+{
+  "_comment": "MANIFEST.JSON: Define la identidad de la PWA para su instalación en móvil/escritorio. [QUÉ HACE: Configuración de la PWA] [CREDENCIALES MP: Se configuran en app.py] [CONEXIÓN MYSQL: Configurada en app.py] [PAGOS REALES: Activados con credenciales reales en app.py]",
+  "name": "Precision Park - Sistema de Pagos",
+  "short_name": "PP Pagos",
+  "description": "Aplicación Web Progresiva para realizar pagos digitales en el estacionamiento Precision Park integrado con Mercado Pago Checkout Bricks.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#10b981",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/static/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/static/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
